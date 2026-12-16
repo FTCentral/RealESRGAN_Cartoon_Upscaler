@@ -1,0 +1,24 @@
+# Downloaded / generated per machine by INSTALL.bat (never commit these)
+RealESRGAN_Cartoon_Upscaler/engine/
+RealESRGAN_Cartoon_Upscaler/_vendor/
+RealESRGAN_Cartoon_Upscaler/_engine_extract/
+RealESRGAN_Cartoon_Upscaler/realesrgan-portable.zip
+RealESRGAN_Cartoon_Upscaler/engine_test_*.txt
+RealESRGAN_Cartoon_Upscaler/vendor_install.log
+RealESRGAN_Cartoon_Upscaler/install.log
+RealESRGAN_Cartoon_Upscaler/upscaler.log
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Video upscaling output and temporary frames
+Upscaled/
+realesrgan_frames_*/
+*.part.mp4
+
+# OS / editor junk
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
