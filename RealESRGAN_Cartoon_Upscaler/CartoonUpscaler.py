@@ -548,8 +548,18 @@ class UpscalerApp:
         return r.stdout.strip()
 
     def _terminate(self, proc):
+        if proc is None:
+            return
+        # On Windows, ffmpeg/ffprobe on PATH may be a wrapper (for example a Chocolatey shim)
+        # that launches the real executable as a child process. proc.terminate() would only
+        # kill the wrapper and leave the real ffmpeg running and writing frames, so kill the
+        # entire process tree instead.
         try:
-            proc.terminate()
+            if os.name == 'nt':
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)],
+                               capture_output=True, creationflags=hidden_flags(), timeout=20)
+            else:
+                proc.terminate()
         except Exception:
             pass
         try:
@@ -743,11 +753,13 @@ class UpscalerApp:
         self.q.put(('item', iid, kw))
 
     def _ask_worker(self, msg):
+        if self._closing or self.cancel_requested:
+            return False
         self.ask_event.clear()
         self.ask_result = False
         self.q.put(('ask', msg))
         self.ask_event.wait()
-        return bool(self.ask_result)
+        return bool(self.ask_result) and not self.cancel_requested
 
     def _work_queue(self, jobs, settings):
         done = failed = cancelled = 0
@@ -939,10 +951,16 @@ class UpscalerApp:
         finally:
             self.proc = None
             if temp and temp.exists():
-                try:
-                    shutil.rmtree(temp)
-                except Exception as e:
-                    self._log(f'Could not remove temporary frames: {e}')
+                # Give Windows a moment to release file handles after a cancelled process.
+                for attempt in range(10):
+                    try:
+                        shutil.rmtree(temp)
+                        break
+                    except Exception as e:
+                        if attempt == 9:
+                            self._log(f'Could not remove temporary frames: {e}')
+                        else:
+                            time.sleep(0.4)
 
     # --------------------------------------------------------- UI updates
     def _write_row(self, item):
@@ -1009,8 +1027,11 @@ class UpscalerApp:
                     self._on_queue_finished(payload[0])
         except queue.Empty:
             pass
-        if not self._closing:
-            self.root.after(150, self._poll)
+        if not self._closing or (self.worker is not None and self.worker.is_alive()):
+            try:
+                self.root.after(150, self._poll)
+            except tk.TclError:
+                pass
 
     def _on_queue_finished(self, info):
         self.running = False
@@ -1053,12 +1074,11 @@ class UpscalerApp:
                 return
             self._closing = True
             self.cancel_requested = True
+            self.ask_result = False
+            self.ask_event.set()
             p = self.proc
             if p is not None:
-                try:
-                    p.terminate()
-                except Exception:
-                    pass
+                self._terminate(p)
             self.root.after(250, self._wait_then_close)
         else:
             self._closing = True
